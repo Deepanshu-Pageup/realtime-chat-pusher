@@ -11,9 +11,9 @@
   "keywords": [],
   "type": "commonjs",
   "dependencies": {
+    "@realtime-server/realtime-client": "^1.0.0",
     "axios": "^1.21.1",
     "env": "^0.0.2",
-    "pusher-js": "^8.6.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-router-dom": "^7.18.6"

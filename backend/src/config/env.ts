@@ -9,11 +9,9 @@ if (process.env.NODE_ENV !== 'production') {
 const envSchema = z.object({
 
   PORT: z.coerce.number().int().min(1).max(65535).default(3000),
-  // Pusher (real-time channels)
-  PUSHER_APP_ID: z.string().min(1, 'PUSHER_APP_ID is required'),
-  PUSHER_KEY: z.string().min(1, 'PUSHER_KEY is required'),
-  PUSHER_SECRET: z.string().min(1, 'PUSHER_SECRET is required'),
-  PUSHER_CLUSTER: z.string().min(1, 'PUSHER_CLUSTER is required'),
+  REALTIME_API_URL: z.url(),
+  REALTIME_APP_KEY: z.string().min(1),
+  REALTIME_APP_SECRET: z.string().min(1),
   // Auth & security
   CORS_ORIGINS: z
     .string()

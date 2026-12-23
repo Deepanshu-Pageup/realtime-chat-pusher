@@ -1,70 +1,72 @@
 import { useEffect, useState } from "react";
-import pusher from "../lib/pusher-client";
+import { RealtimeClient } from "@realtime-server/realtime-client";
+import { apiBaseUrl } from "../lib/api";
 import type { ChatMessage } from "../types/chat.type";
 
-export type ChatConnectionState =
-    | "initialized" | "connecting" | "connected"
-    | "unavailable" | "failed" | "disconnected";
+export type ChatConnectionState = "connecting" | "connected" | "unavailable" | "failed";
 
-export function useChat() {
+function isChatMessage(value: unknown): value is ChatMessage {
+    if (!value || typeof value !== "object") return false;
+    const message = value as Partial<ChatMessage>;
+    return typeof message.id === "string" && typeof message.username === "string"
+        && typeof message.message === "string" && typeof message.createdAt === "string";
+}
+
+export function useChat(room: string, token: string) {
     const [messages, setMessages] = useState<ChatMessage[]>([]);
-    const [connectionState, setConnectionState] = useState<ChatConnectionState>(pusher.connection.state as ChatConnectionState);
+    const [connectionState, setConnectionState] = useState<ChatConnectionState>("connecting");
     const [connectionError, setConnectionError] = useState<string | null>(null);
 
     useEffect(() => {
-        const handleStateChange = (change: { previous: string; current: string }) => {
-            setConnectionState(change.current as ChatConnectionState);
-            if (change.current === "connected") setConnectionError(null);
-        };
-        const handleUnavailable = () => {
-            setConnectionError("Realtime connection unavailable. Retrying...");
-        };
-        const handleFailed = () => {
-            setConnectionError("Realtime is not supported in this browser.");
-        };
-        const handleConnectionError = () => {
-            setConnectionError("Realtime connection error. Retrying...");
-        };
 
-        pusher.connection.bind("state_change", handleStateChange);
-        pusher.connection.bind("unavailable", handleUnavailable);
-        pusher.connection.bind("failed", handleFailed);
-        pusher.connection.bind("error", handleConnectionError);
-
-        const channel = pusher.subscribe("chat-room");
-
-        const handleSubscriptionError = () => {
+        const url = import.meta.env.VITE_PUBLIC_REALTIME_WS_URL;
+        const appKey = import.meta.env.VITE_PUBLIC_REALTIME_APP_KEY;
+        let client: RealtimeClient;
+        try {
+            if (!url || !appKey) throw new Error("Missing realtime configuration");
+            client = new RealtimeClient(url, appKey, {
+                authEndpoint: `${apiBaseUrl}/chat/auth`,
+                authHeaders: { Authorization: `Bearer ${token}` },
+            });
+        } catch {
+            setConnectionState("failed");
+            setConnectionError("Could not initialize the realtime connection. Check the WebSocket configuration.");
+            return;
+        }
+        const offState = client.onStateChange(state => {
+            const unavailable = state === "reconnecting" || state === "disconnected";
+            setConnectionState(unavailable ? "unavailable" : "connecting");
+            setConnectionError(unavailable ? "Realtime connection unavailable. Retrying..." : null);
+        });
+        // The SDK reports a connected socket before the room acknowledges our subscription.
+        const offFrame = client.onFrame(({ direction, type, payload }) => {
+            if (direction === "received" && type === "subscription_succeeded" &&
+                payload && typeof payload === "object" && "channel" in payload && payload.channel === room) {
+                setConnectionState("connected");
+                setConnectionError(null);
+            }
+        });
+        const offError = client.onSubscriptionError(channelName => {
+            if (channelName !== room) return;
+            setConnectionState("failed");
             setConnectionError("Could not join the chat room.");
-        };
-        const handleSubscriptionSucceeded = () => {
-            setConnectionError(null);
-        };
-        channel.bind("pusher:subscription_error", handleSubscriptionError);
-        channel.bind("pusher:subscription_succeeded", handleSubscriptionSucceeded);
-
-        const handleMessage = (message: ChatMessage) => {
-            if (!message || typeof message.id !== "string" || typeof message.message !== "string") return;
-            setMessages((prev) =>
-                prev.some((m) => m.id === message.id) ? prev : [...prev, message]
-            );
-        };
-
-        channel.bind("new-message", handleMessage);
-
-        setConnectionState(pusher.connection.state as ChatConnectionState);
-
+        });
+        const channel = client.subscribe(room);
+        const unbind = channel.bind("new-message", message => {
+            if (!isChatMessage(message)) return;
+            setMessages(previous => previous.some(item => item.id === message.id)
+                ? previous : [...previous, message]);
+        });
         return () => {
-            channel.unbind("new-message", handleMessage);
-            channel.unbind("pusher:subscription_error", handleSubscriptionError);
-            channel.unbind("pusher:subscription_succeeded", handleSubscriptionSucceeded);
-            pusher.unsubscribe("chat-room");
-
-            pusher.connection.unbind("state_change", handleStateChange);
-            pusher.connection.unbind("unavailable", handleUnavailable);
-            pusher.connection.unbind("failed", handleFailed);
-            pusher.connection.unbind("error", handleConnectionError);
+            unbind();
+            offError();
+            offFrame();
+            offState();
+            channel.unsubscribe();
+            client.disconnect();
         };
-    }, []);
+    }, [room, token]);
 
     return { messages, connectionState, isConnected: connectionState === "connected", connectionError };
 }
+

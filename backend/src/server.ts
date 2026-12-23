@@ -3,7 +3,8 @@ import { env } from "./config/env";
 
 const PORT = env.PORT
 
-const server = app.listen(PORT, () => {
+const server = app.listen(PORT)
+server.once("listening", () => {
     console.log(`Server is running in the PORT: ${PORT}`)
 })
 
