@@ -4,3 +4,10 @@ export interface ChatMessage {
     message: string;
     createdAt: string;
 }
+
+export interface ChatSession {
+  token: string;
+  username: string;
+  channel: string;
+  inviteCode?: string;
+}

@@ -1,4 +1,4 @@
-const apiBaseUrl = import.meta.env.VITE_API_BASE_URL ?? "http://localhost:3000/api";
+export const apiBaseUrl = import.meta.env.VITE_API_BASE_URL ?? "http://localhost:3000/api";
 const REQUEST_TIMEOUT_MS = 10_000;
 
 export class ApiError extends Error {
@@ -12,16 +12,16 @@ interface ErrorBody {
   error?: { message?: string; details?: { field?: string; message: string }[] };
 }
 
-export async function sendChatMessage(username: string, message: string): Promise<void> {
+export async function chatRequest<T>(path: string, data: object, token?: string): Promise<T> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
 
   let response: Response;
   try {
-    response = await fetch(`${apiBaseUrl}/chat/messages`, {
+    response = await fetch(`${apiBaseUrl}/chat/${path}`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ username, message }),
+      headers: { "Content-Type": "application/json", ...(token && { Authorization: `Bearer ${token}` }) },
+      body: JSON.stringify(data),
       signal: controller.signal,
     });
   } catch (error) {
@@ -33,7 +33,7 @@ export async function sendChatMessage(username: string, message: string): Promis
     clearTimeout(timer);
   }
 
-  if (response.ok) return;
+  if (response.ok) return response.json();
 
   let body: ErrorBody | null = null;
   try {
@@ -46,6 +46,6 @@ export async function sendChatMessage(username: string, message: string): Promis
   const fallback =
     response.status >= 500
       ? "The server ran into a problem. Please try again."
-      : "Unable to send message.";
+      : "Chat request failed.";
   throw new ApiError(detail ?? body?.error?.message ?? fallback, response.status);
 }

@@ -1,23 +1,22 @@
-import type { Request, Response, NextFunction } from "express";
-import { sendMessageSchema } from "./chat.schema";
-import * as chatService from "./chat.service";
+import type { Request, Response } from "express";
+import { authorizeSchema, enterRoomSchema, sendMessageSchema } from "./chat.schema";
+import { authorizeChannel, enterRoom, getMember } from "./chat.rooms";
+import { sendMessage } from "./chat.service";
 
-export const createMessage = async (
-    req: Request,
-    res: Response,
-    next: NextFunction
-) => {
-    try {
-        const input = sendMessageSchema.parse(req.body);
+export function openRoom(req: Request, res: Response) {
+    const { username, inviteCode } = enterRoomSchema.parse(req.body);
+    res.set("Cache-Control", "no-store").status(201).json(enterRoom(username, inviteCode));
+}
 
-        const message = await chatService.sendMessage(input);
+export function authorize(req: Request, res: Response) {
+    const member = getMember(req.get("authorization"));
+    const { socketId, channel } = authorizeSchema.parse(req.body);
+    res.set("Cache-Control", "no-store").json({ auth: authorizeChannel(member, socketId, channel) });
+}
 
-        return res.status(201).json({
-            success: true,
-            message: "Message broadcast successfully",
-            data: message,
-        });
-    } catch (error) {
-        next(error);
-    }
-};
+export async function createMessage(req: Request, res: Response) {
+    const member = getMember(req.get("authorization"));
+    const { message } = sendMessageSchema.parse(req.body);
+    const data = await sendMessage(member.channel, member.username, message);
+    res.status(201).json({ success: true, data });
+}
